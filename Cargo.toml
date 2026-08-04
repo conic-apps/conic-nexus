@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# Copyright (c) 2026-present ConicMC Project Developers
 [package]
 name = "conic-nexus"
 version = "0.1.0"
@@ -7,7 +8,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 description = "Conic Nexus: a protocol-compatible multiplayer runtime for the Conic launcher, exposed as a component through a C ABI."
-homepage = "https://github.com/EasyTier/EasyTier"
+repository = "https://github.com/conic-apps/conic-nexus"
 readme = "README.md"
 
 # Version of the embedded EasyTier release. Used by build.rs to download the
@@ -36,8 +37,12 @@ zip = "0.6"
 reqwest = { version = "0.12", features = ["blocking"] }
 toml = "0.8"
 
-[workspace]
+[profile.dev]
+incremental = true
 
 [profile.release]
+panic = "abort"
+codegen-units = 1
 lto = true
+opt-level = "z"
 strip = true

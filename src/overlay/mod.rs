@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 use crate::overlay::argument::Argument;
 use std::io;
 use std::net::Ipv4Addr;

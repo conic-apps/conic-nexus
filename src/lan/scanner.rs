@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 use crate::addresses::local_addresses;
 use crate::logline;
 use socket2::{Domain, SockAddr, Socket, Type};

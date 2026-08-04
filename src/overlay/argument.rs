@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 use std::borrow::Cow;
 use std::net::{Ipv4Addr, SocketAddr};
 

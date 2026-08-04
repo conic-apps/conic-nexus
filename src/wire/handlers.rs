@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 use crate::engine::Emitter;
 use crate::notice::Notice;
 use crate::peer::{Profile, ProfileDraft, Role};

@@ -65,6 +65,10 @@ releases, repacks it with LZMA2 + BCJ into
 library. The build therefore needs network access **once per EasyTier version**
 per checkout; afterwards the cached archive is reused.
 
+EasyTier is **LGPL-3.0** licensed, and its binaries are redistributed inside
+the library. The license text and copyright notice are preserved in
+[`THIRD_PARTY_LICENSE`](THIRD_PARTY_LICENSE).
+
 ### How EasyTier is released at runtime
 
 The archive is *not* kept in memory. On the first session (and on every
@@ -924,6 +928,8 @@ Environment overrides used by both examples:
 ```
 build.rs        downloads/repacks/embeds EasyTier binaries (7z)
 include/        conic_nexus.h (C ABI declaration — the integration contract)
+LICENSE-MIT / LICENSE-APACHE   project licenses
+THIRD_PARTY_LICENSE            EasyTier LGPL-3.0 text and copyright notice
 src/ffi.rs      C ABI, handle table, result codes
 src/engine.rs   session state machine, event queue
 src/room.rs     room-code minting/parsing
@@ -933,3 +939,33 @@ src/overlay/    easytier-core spawn, RPC peer queries, port-forwards
 src/flows/      host and guest orchestration
 src/ports.rs    dynamic port allocation
 ```
+
+---
+
+## Thanks
+
+Conic Nexus is built on top of [EasyTier](https://github.com/EasyTier/EasyTier/)
+as its underlying virtual network. We thank the EasyTier authors and
+contributors for providing a stable peer-to-peer networking layer that makes
+cross-network Minecraft LAN multiplayer possible.
+
+## License
+
+Conic Nexus is dual-licensed under the MIT License and the Apache License
+Version 2.0, at your option:
+
+- [LICENSE-MIT](LICENSE-MIT)
+- [LICENSE-APACHE](LICENSE-APACHE)
+
+The scaffolding wire protocol and room-code scheme are required for
+interoperability with the Terracotta ecosystem and are documented in this
+README (§12, §13) as the protocol contract.
+
+### Third-party notices
+
+Conic Nexus embeds and redistributes the prebuilt EasyTier binaries
+(`easytier-core`, `easytier-cli`, v2.6.4), which are licensed under the
+**GNU Lesser General Public License version 3.0**. EasyTier is developed by the
+EasyTier project ([github.com/EasyTier/EasyTier](https://github.com/EasyTier/EasyTier)).
+The full LGPL-3.0 text and the EasyTier copyright notice are preserved in
+[`THIRD_PARTY_LICENSE`](THIRD_PARTY_LICENSE).
