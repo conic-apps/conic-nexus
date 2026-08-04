@@ -1,0 +1,13 @@
+[package]
+name = "host"
+version = "0.1.0"
+edition = "2024"
+description = "Host example for the Conic Nexus C ABI: opens a room and streams session events"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+ctrlc = "3.4"
+libloader = "0.1.4"
+
+[workspace]
