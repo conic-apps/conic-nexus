@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 #![allow(dead_code)]
 
 //! Conic Nexus: a protocol-compatible multiplayer runtime for the Conic

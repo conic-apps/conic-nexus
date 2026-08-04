@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//
+
+// Copyright (c) 2026-present ConicMC Project Developers
 // Conic Nexus: a protocol-compatible multiplayer runtime for the Conic
 // launcher, exposed as a component through a C ABI. The launcher loads this
 // library at runtime (typically through libloader) and drives it exclusively

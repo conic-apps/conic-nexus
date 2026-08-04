@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 //! C ABI surface of Conic Nexus, a multiplayer runtime component loaded by the
 //! Conic launcher (typically through libloader). The launcher interacts with
 //! this library exclusively through the symbols declared in

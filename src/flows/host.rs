@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 use crate::engine::{ContextConfig, Emitter};
 use crate::ident;
 use crate::lan::scanner::MinecraftScanner;

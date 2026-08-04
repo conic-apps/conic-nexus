@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+// Copyright (c) 2026-present ConicMC Project Developers
 use crate::logline;
 use crate::overlay::argument::{Argument, PortForward, Proto};
 use crate::overlay::{EasyTierMember, NatType, PeerQuery};

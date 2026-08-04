@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//
+
+// Copyright (c) 2026-present ConicMC Project Developers
 // Downloads the prebuilt EasyTier binaries for the target platform from the
 // official EasyTier releases, compresses them into a single LZMA2 .7z archive
 // that gets embedded into the final crate, and records the file layout through
