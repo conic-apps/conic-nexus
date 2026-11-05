@@ -1,13 +1,14 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::engine::Emitter;
 use crate::notice::Notice;
 use crate::peer::{Profile, ProfileDraft, Role};
 use crate::session::SessionStateId;
-use crate::wire::server::RegisteredHandler;
 use crate::wire::PacketResponse;
-use serde_json::{json, Value};
+use crate::wire::server::RegisteredHandler;
+use serde_json::{Value, json};
 use std::io;
 use std::time::SystemTime;
 
@@ -128,9 +129,7 @@ pub fn build(emitter: &Emitter) -> Vec<RegisteredHandler> {
                 let profiles: Vec<Value> = {
                     let session = emitter.session().lock();
                     if session.state != SessionStateId::HostOk {
-                        return Err(io::Error::other(
-                            "IllegalStateException: Expecting HostOk.",
-                        ));
+                        return Err(io::Error::other("IllegalStateException: Expecting HostOk."));
                     }
                     session
                         .profiles

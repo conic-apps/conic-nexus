@@ -1,21 +1,22 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::command::Command;
 use crate::flows;
 use crate::notice::Notice;
 use crate::room::Room;
 use crate::session::{Session, SessionError, SessionStateId};
 use crate::snapshot::Snapshot;
-use crate::wire::server::ScaffoldServer;
 use crate::wire::handlers;
+use crate::wire::server::ScaffoldServer;
 use crate::{ErrorCode, logline};
 use parking_lot::Mutex;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::Arc;
 use std::thread::JoinHandle;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};

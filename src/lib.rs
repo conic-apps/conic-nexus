@@ -1,18 +1,14 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 #![allow(dead_code)]
 
 //! Conic Nexus: a protocol-compatible multiplayer runtime for the Conic
 //! launcher, exposed as a component through a C ABI.
 //!
 //! The launcher loads this library at runtime (typically through libloader) and
-//! drives it exclusively through the C ABI declared in
-//! `include/conic_nexus.h`. This crate is a fresh implementation written
-//! against the observed behavior of the Terracotta ecosystem's wire protocol.
-//! It shares no source code with `conic-terracotta` (an AGPL port) or the
-//! upstream `Terracotta` project; the on-the-wire formats, room-code scheme and
-//! EasyTier conventions it speaks are required for interoperability.
+//! drives it exclusively through the C ABI declared in `include/conic_nexus.h`.
 
 pub mod ffi;
 

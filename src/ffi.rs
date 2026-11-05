@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 //! C ABI surface of Conic Nexus, a multiplayer runtime component loaded by the
 //! Conic launcher (typically through libloader). The launcher interacts with
 //! this library exclusively through the symbols declared in
@@ -16,11 +17,11 @@ use crate::overlay::NatType;
 use crate::room::Room;
 use crate::session::SessionStateId;
 use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{CString, c_char, c_void};
 use std::path::PathBuf;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const CONIC_NEXUS_OK: i32 = 0;
 const CONIC_NEXUS_ERR_INVALID_HANDLE: i32 = -1;
@@ -162,7 +163,11 @@ fn player_name_from_c(player_name: *const c_char) -> Result<Option<String>, i32>
     }
     let raw = unsafe { std::ffi::CStr::from_ptr(player_name) };
     let value = raw.to_str().map_err(|_| CONIC_NEXUS_ERR_INVALID_ARGUMENT)?;
-    Ok(if value.is_empty() { None } else { Some(value.to_string()) })
+    Ok(if value.is_empty() {
+        None
+    } else {
+        Some(value.to_string())
+    })
 }
 
 fn require_waiting(ctx: &ConicContext) -> Result<(), i32> {
@@ -178,8 +183,8 @@ static VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn conic_nexus_create() -> conic_nexus_handle {
     match caught(|| {
-        let ctx = ConicContext::create(ContextConfig::default())
-            .map_err(|_| CONIC_NEXUS_ERR_INTERNAL)?;
+        let ctx =
+            ConicContext::create(ContextConfig::default()).map_err(|_| CONIC_NEXUS_ERR_INTERNAL)?;
         Ok(HandleRecord::boxed(ctx))
     }) {
         Ok(handle) => handle,
@@ -234,7 +239,11 @@ pub unsafe extern "C" fn conic_nexus_configure(
             if ctx.emitter().session().lock().state() != SessionStateId::Waiting {
                 return Err(CONIC_NEXUS_ERR_BAD_STATE);
             }
-            ctx.set_config(ContextConfig { public_nodes, data_dir, motd });
+            ctx.set_config(ContextConfig {
+                public_nodes,
+                data_dir,
+                motd,
+            });
             Ok(())
         })
     });
@@ -424,15 +433,19 @@ pub unsafe extern "C" fn conic_nexus_query_peers(
             };
             drop(session);
 
-            let players =
-                crate::overlay::query_peers(rpc, &cli).ok_or(CONIC_NEXUS_ERR_INTERNAL)?.members;
+            let players = crate::overlay::query_peers(rpc, &cli)
+                .ok_or(CONIC_NEXUS_ERR_INTERNAL)?
+                .members;
 
             let peers: Vec<ConicNexusPeer> = players
                 .into_iter()
                 .map(|member| ConicNexusPeer {
                     hostname: make_string(member.hostname),
                     ipv4: make_string(
-                        member.address.map(|address| address.to_string()).unwrap_or_default(),
+                        member
+                            .address
+                            .map(|address| address.to_string())
+                            .unwrap_or_default(),
                     ),
                     is_local: member.is_local as i32,
                     nat: nat_code(&member.nat),
@@ -459,10 +472,7 @@ pub unsafe extern "C" fn conic_nexus_query_peers(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn conic_nexus_free_peers(
-    peers: *mut ConicNexusPeer,
-    count: u32,
-) {
+pub unsafe extern "C" fn conic_nexus_free_peers(peers: *mut ConicNexusPeer, count: u32) {
     if peers.is_null() {
         return;
     }

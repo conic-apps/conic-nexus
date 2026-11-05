@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 // Downloads the prebuilt EasyTier binaries for the target platform from the
 // official EasyTier releases, compresses them into a single LZMA2 .7z archive
 // that gets embedded into the final crate, and records the file layout through
@@ -25,10 +26,7 @@ fn main() {
     println!("cargo::rerun-if-changed=.easytier");
 
     let easytier_version = read_easytier_version();
-    println!(
-        "cargo::rustc-env=CONNECT_ET_VERSION={}",
-        easytier_version
-    );
+    println!("cargo::rustc-env=CONNECT_ET_VERSION={}", easytier_version);
     println!(
         "cargo::rustc-env=CONNECT_VERSION={}",
         env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "snapshot".into())
@@ -43,9 +41,9 @@ fn read_easytier_version() -> String {
 
     let mut cursor = &document;
     for key in ["package", "metadata", "easytier"] {
-        cursor = cursor.get(key).unwrap_or_else(|| {
-            panic!("missing `package.metadata.easytier.{key}` in Cargo.toml")
-        });
+        cursor = cursor
+            .get(key)
+            .unwrap_or_else(|| panic!("missing `package.metadata.easytier.{key}` in Cargo.toml"));
     }
     cursor
         .get("version")
@@ -79,15 +77,60 @@ fn bundle_for_target() -> Bundle {
     };
 
     match (os.as_str(), arch.as_str()) {
-        ("windows", "x86_64") => make("windows-x86_64", "windows-x86_64", "easytier-core.exe", "easytier-cli.exe"),
-        ("windows", "aarch64") => make("windows-arm64", "windows-arm64", "easytier-core.exe", "easytier-cli.exe"),
-        ("linux", "x86_64") => make("linux-x86_64", "linux-x86_64", "easytier-core", "easytier-cli"),
-        ("linux", "aarch64") => make("linux-aarch64", "linux-arm64", "easytier-core", "easytier-cli"),
-        ("linux", "riscv64") => make("linux-riscv64", "linux-riscv64", "easytier-core", "easytier-cli"),
-        ("linux", "loongarch64") => make("linux-loongarch64", "linux-loongarch64", "easytier-core", "easytier-cli"),
-        ("macos", "x86_64") => make("macos-x86_64", "macos-x86_64", "easytier-core", "easytier-cli"),
-        ("macos", "aarch64") => make("macos-aarch64", "macos-arm64", "easytier-core", "easytier-cli"),
-        ("freebsd", "x86_64") => make("freebsd-13.2-x86_64", "freebsd-x86_64", "easytier-core", "easytier-cli"),
+        ("windows", "x86_64") => make(
+            "windows-x86_64",
+            "windows-x86_64",
+            "easytier-core.exe",
+            "easytier-cli.exe",
+        ),
+        ("windows", "aarch64") => make(
+            "windows-arm64",
+            "windows-arm64",
+            "easytier-core.exe",
+            "easytier-cli.exe",
+        ),
+        ("linux", "x86_64") => make(
+            "linux-x86_64",
+            "linux-x86_64",
+            "easytier-core",
+            "easytier-cli",
+        ),
+        ("linux", "aarch64") => make(
+            "linux-aarch64",
+            "linux-arm64",
+            "easytier-core",
+            "easytier-cli",
+        ),
+        ("linux", "riscv64") => make(
+            "linux-riscv64",
+            "linux-riscv64",
+            "easytier-core",
+            "easytier-cli",
+        ),
+        ("linux", "loongarch64") => make(
+            "linux-loongarch64",
+            "linux-loongarch64",
+            "easytier-core",
+            "easytier-cli",
+        ),
+        ("macos", "x86_64") => make(
+            "macos-x86_64",
+            "macos-x86_64",
+            "easytier-core",
+            "easytier-cli",
+        ),
+        ("macos", "aarch64") => make(
+            "macos-aarch64",
+            "macos-arm64",
+            "easytier-core",
+            "easytier-cli",
+        ),
+        ("freebsd", "x86_64") => make(
+            "freebsd-13.2-x86_64",
+            "freebsd-x86_64",
+            "easytier-core",
+            "easytier-cli",
+        ),
         (os, arch) => panic!(
             "conic-nexus cannot be built for {}-{}: no prebuilt EasyTier binary is available.",
             os, arch
@@ -134,10 +177,7 @@ fn release_easytier(version: &str) {
 }
 
 fn download_release(bundle: &Bundle, version: &str) -> PathBuf {
-    let destination = env::temp_dir().join(format!(
-        "conic-nexus-easytier-{}.zip",
-        process::id()
-    ));
+    let destination = env::temp_dir().join(format!("conic-nexus-easytier-{}.zip", process::id()));
 
     let mut response = reqwest::blocking::get(bundle.url.replace("{V}", version)).unwrap();
     let mut sink = io::BufWriter::new(fs::File::create(&destination).unwrap());
@@ -155,8 +195,7 @@ fn repack(source: &Path, bundle: &Bundle, archive: &Path) {
     let mut zipped = zip::ZipArchive::new(fs::File::open(source).unwrap()).unwrap();
 
     let staging = archive.with_extension("7z.tmp");
-    let mut writer =
-        sevenz_rust2::ArchiveWriter::new(fs::File::create(&staging).unwrap()).unwrap();
+    let mut writer = sevenz_rust2::ArchiveWriter::new(fs::File::create(&staging).unwrap()).unwrap();
     writer.set_content_methods(vec![
         EncoderConfiguration {
             method: EncoderMethod::LZMA2,

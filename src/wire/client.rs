@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::logline;
 use crate::wire::{PacketResponse, TIMEOUT};
 use socket2::{Domain, SockAddr, Socket, Type};
@@ -8,7 +9,7 @@ use std::io;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -45,7 +46,10 @@ impl ScaffoldClient {
         )?;
         socket.set_read_timeout(Some(TIMEOUT))?;
         socket.set_write_timeout(Some(TIMEOUT))?;
-        socket.connect_timeout(&SockAddr::from(SocketAddr::new(address, port)), CONNECT_TIMEOUT)?;
+        socket.connect_timeout(
+            &SockAddr::from(SocketAddr::new(address, port)),
+            CONNECT_TIMEOUT,
+        )?;
 
         let (queue, receiver) = mpsc::channel::<Request>();
         let alive = Arc::new(AtomicBool::new(true));
@@ -84,9 +88,14 @@ impl ScaffoldClient {
     ) -> Option<PacketResponse> {
         let (answer_tx, answer_rx) = mpsc::channel();
         let frame = build_frame(kind, encode);
-        self.queue.send(Request { frame, answer: Box::new(move |value| {
-            let _ = answer_tx.send(value);
-        })}).ok()?;
+        self.queue
+            .send(Request {
+                frame,
+                answer: Box::new(move |value| {
+                    let _ = answer_tx.send(value);
+                }),
+            })
+            .ok()?;
 
         loop {
             match answer_rx.recv_timeout(Duration::from_millis(100)) {

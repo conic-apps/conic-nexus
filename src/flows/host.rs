@@ -1,18 +1,19 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::engine::{ContextConfig, Emitter};
+use crate::flows::{check_mc_conn, mesh_arguments};
 use crate::ident;
 use crate::lan::scanner::MinecraftScanner;
 use crate::logline;
 use crate::notice::Notice;
+use crate::overlay;
 use crate::overlay::argument::Argument;
 use crate::overlay::publics::fetch_public_nodes;
-use crate::overlay;
 use crate::peer::{ProfileDraft, Role};
 use crate::room::Room;
 use crate::session::{SessionError, SessionStateId};
-use crate::flows::{check_mc_conn, mesh_arguments};
 use crate::{MOTD, VENDOR};
 use std::borrow::Cow;
 use std::net::Ipv4Addr;
@@ -50,7 +51,10 @@ pub fn run_host(
             break 'scan port;
         }
         if scan_started.elapsed().is_ok_and(|age| age >= SCAN_DEADLINE) {
-            logline!("Host", "no LAN Minecraft server found within {SCAN_DEADLINE:?}");
+            logline!(
+                "Host",
+                "no LAN Minecraft server found within {SCAN_DEADLINE:?}"
+            );
             let _ = emitter.set_exception(token, SessionError::HostScanTimeout);
             return;
         }
@@ -134,7 +138,11 @@ pub fn run_host(
                     return;
                 }
 
-                let alive = session.easytier.as_ref().map(|mesh| mesh.is_alive()).unwrap_or(false);
+                let alive = session
+                    .easytier
+                    .as_ref()
+                    .map(|mesh| mesh.is_alive())
+                    .unwrap_or(false);
                 if !alive {
                     session.state = SessionStateId::Exception;
                     session.error = Some(SessionError::HostEasytierCrash);

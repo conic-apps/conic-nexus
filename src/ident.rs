@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::logline;
 use rand_core::{OsRng, TryRngCore};
 use std::fs;
@@ -24,7 +25,11 @@ pub fn machine_id(data_dir: &Path) -> Option<String> {
     let id = hex::encode(bytes);
 
     if let Err(error) = fs::write(&file, &id) {
-        logline!("MachineID", "cannot persist machine id at {}: {error}", file.display());
+        logline!(
+            "MachineID",
+            "cannot persist machine id at {}: {error}",
+            file.display()
+        );
     }
     Some(id)
 }

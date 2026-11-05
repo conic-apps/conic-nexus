@@ -1,13 +1,14 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::logline;
 use crate::wire::TIMEOUT;
 use socket2::{Domain, SockAddr, Socket, Type};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{io, thread};
 
 /// A scaffolding request handler.
@@ -42,10 +43,16 @@ pub struct ScaffoldServer {
 }
 
 impl ScaffoldServer {
-    pub fn start(handlers: Vec<RegisteredHandler>, requested: u16) -> io::Result<(u16, ScaffoldServer)> {
+    pub fn start(
+        handlers: Vec<RegisteredHandler>,
+        requested: u16,
+    ) -> io::Result<(u16, ScaffoldServer)> {
         let socket = Socket::new(Domain::IPV4, Type::STREAM, None)?;
         socket.set_reuse_address(true)?;
-        socket.bind(&SockAddr::from(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, requested)))?;
+        socket.bind(&SockAddr::from(SocketAddrV4::new(
+            Ipv4Addr::UNSPECIFIED,
+            requested,
+        )))?;
         socket.set_read_timeout(Some(TIMEOUT))?;
         socket.set_write_timeout(Some(TIMEOUT))?;
         socket.listen(128)?;
@@ -78,10 +85,12 @@ impl ScaffoldServer {
                     break;
                 }
                 let handlers = Arc::clone(&handlers);
-                thread::spawn(move || loop {
-                    if let Err(error) = serve(&mut stream, &handlers) {
-                        logline!("Scaffold", "connection closed: {error}");
-                        break;
+                thread::spawn(move || {
+                    loop {
+                        if let Err(error) = serve(&mut stream, &handlers) {
+                            logline!("Scaffold", "connection closed: {error}");
+                            break;
+                        }
                     }
                 });
             }

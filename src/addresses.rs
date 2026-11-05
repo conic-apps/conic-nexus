@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
@@ -25,9 +26,7 @@ pub fn local_addresses() -> &'static Vec<IpAddr> {
                     IpAddr::V4(ip) => {
                         !on_mesh(ip) && ip != Ipv4Addr::LOCALHOST && ip != Ipv4Addr::UNSPECIFIED
                     }
-                    IpAddr::V6(ip) => {
-                        ip != Ipv6Addr::LOCALHOST && ip != Ipv6Addr::UNSPECIFIED
-                    }
+                    IpAddr::V6(ip) => ip != Ipv6Addr::LOCALHOST && ip != Ipv6Addr::UNSPECIFIED,
                 };
                 if usable {
                     found.push(address);

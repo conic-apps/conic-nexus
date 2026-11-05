@@ -1,10 +1,11 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::peer::Profile;
 use crate::session::{Session, SessionError, SessionStateId};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::time::SystemTime;
 /// Serializes just the profiles of a session, dropping the last-seen timestamps.
 struct Profiles<'a>(&'a [(SystemTime, Profile)]);

@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use rand_core::{OsRng, TryRngCore};
 
 const FORMAT: &str = "U/XXXX-XXXX-XXXX-XXXX";
@@ -24,7 +25,9 @@ pub struct Room {
 impl Room {
     pub fn mint() -> Room {
         let mut bytes = [0u8; 16];
-        OsRng.try_fill_bytes(&mut bytes).expect("OS RNG must be available");
+        OsRng
+            .try_fill_bytes(&mut bytes)
+            .expect("OS RNG must be available");
         let mut value = u128::from_be_bytes(bytes) % SYMBOLS;
         value -= value % 7;
         Room::from_value(value)
@@ -33,9 +36,9 @@ impl Room {
     pub fn parse(text: &str) -> Option<Room> {
         let upper = text.to_ascii_uppercase();
         let bytes = upper.as_bytes();
-        let window = bytes.windows(FORMAT.len()).find(|window| {
-            window[0] == b'U' && window[1] == b'/'
-        })?;
+        let window = bytes
+            .windows(FORMAT.len())
+            .find(|window| window[0] == b'U' && window[1] == b'/')?;
 
         let mut digits = [0u8; DIGITS as usize];
         let mut cursor = 0usize;
@@ -93,7 +96,11 @@ impl Room {
         debug_assert_eq!(value, 0);
         debug_assert_eq!(code.len(), FORMAT.len());
 
-        Room { code, network, secret }
+        Room {
+            code,
+            network,
+            secret,
+        }
     }
 }
 
@@ -103,7 +110,10 @@ fn normalize(ch: u8) -> Option<u8> {
         b'O' => b'0',
         _ => ch,
     };
-    ALPHABET.iter().position(|&candidate| candidate == ch).map(|index| index as u8)
+    ALPHABET
+        .iter()
+        .position(|&candidate| candidate == ch)
+        .map(|index| index as u8)
 }
 
 #[cfg(test)]
@@ -119,8 +129,14 @@ mod tests {
 
             let parsed = Room::parse(&room.code).expect("round trip");
             assert_eq!(parsed, room);
-            assert_eq!(parsed.network, format!("scaffolding-mc-{}", &room.code[2..11]));
-            assert_eq!(parsed.secret, format!("{}-{}", &room.code[12..16], &room.code[17..21]));
+            assert_eq!(
+                parsed.network,
+                format!("scaffolding-mc-{}", &room.code[2..11])
+            );
+            assert_eq!(
+                parsed.secret,
+                format!("{}-{}", &room.code[12..16], &room.code[17..21])
+            );
         }
     }
 

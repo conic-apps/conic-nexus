@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::engine::{ContextConfig, Emitter};
 use crate::flows::{check_mc_conn, mesh_arguments};
 use crate::ident;
@@ -14,8 +15,8 @@ use crate::peer::{Profile, ProfileDraft, Role};
 use crate::ports::Need;
 use crate::room::Room;
 use crate::session::{SessionError, SessionStateId};
-use crate::wire::client::ScaffoldClient;
 use crate::wire::PacketResponse;
+use crate::wire::client::ScaffoldClient;
 use crate::{MOTD, VENDOR};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -26,8 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 /// Payload used to prove a scaffolding server is a genuine peer before
 /// trusting anything it says.
 const FINGERPRINT: [u8; 16] = [
-    0x41, 0x57, 0x48, 0x44, 0x86, 0x37, 0x40, 0x59, 0x57, 0x44, 0x92, 0x43, 0x96, 0x99, 0x85,
-    0x01,
+    0x41, 0x57, 0x48, 0x44, 0x86, 0x37, 0x40, 0x59, 0x57, 0x44, 0x92, 0x43, 0x96, 0x99, 0x85, 0x01,
 ];
 
 /// Hostname prefix a host's mesh node advertises to expose its scaffolding API.
@@ -133,7 +133,10 @@ pub fn run_guest(
                 );
             }
             let Some(host) = locate_host(&players.members) else {
-                logline!("Guest", "locate: no scaffolding host in the table yet; retrying");
+                logline!(
+                    "Guest",
+                    "locate: no scaffolding host in the table yet; retrying"
+                );
                 continue;
             };
             logline!(
@@ -144,7 +147,10 @@ pub fn run_guest(
             );
 
             let local_port = Need::Scaffolding.claim();
-            logline!("Guest", "locate: claimed local scaffolding port {local_port}");
+            logline!(
+                "Guest",
+                "locate: claimed local scaffolding port {local_port}"
+            );
             let forwarded = {
                 let mut session = emitter.session().lock();
                 let Some(mesh) = session.easytier.as_mut() else {
@@ -237,7 +243,10 @@ pub fn run_guest(
                 .map(|mesh| mesh.is_alive())
                 .unwrap_or(false);
             if !alive {
-                logline!("Guest", "fingerprint: easytier-core exited (GuestEasytierCrash)");
+                logline!(
+                    "Guest",
+                    "fingerprint: easytier-core exited (GuestEasytierCrash)"
+                );
                 let _ = emitter.set_exception(token, SessionError::GuestEasytierCrash);
                 return;
             }
@@ -254,11 +263,9 @@ pub fn run_guest(
 
     logline!("Guest", "server_port: requesting the host's Minecraft port");
     let server_port_started = Instant::now();
-    let Some(server_port_bytes) = client.call_ok(
-        ("c", "server_port"),
-        |_| {},
-        || !emitter.can_capture(token),
-    ) else {
+    let Some(server_port_bytes) =
+        client.call_ok(("c", "server_port"), |_| {}, || !emitter.can_capture(token))
+    else {
         let error = rpc_failure(&client);
         logline!(
             "Guest",
@@ -287,7 +294,10 @@ pub fn run_guest(
         server_port_started.elapsed().as_secs_f64() * 1000.0
     );
 
-    logline!("Guest", "port_forward: mirroring host Minecraft port {port}");
+    logline!(
+        "Guest",
+        "port_forward: mirroring host Minecraft port {port}"
+    );
     let port_forward_started = Instant::now();
     let local_port = match crate::ports::reserve(port) {
         Ok(port) => {
@@ -355,7 +365,10 @@ pub fn run_guest(
     );
 
     if check_mc_conn(local_port) {
-        logline!("Guest", "minecraft: port {local_port} answered the handshake");
+        logline!(
+            "Guest",
+            "minecraft: port {local_port} answered the handshake"
+        );
     } else {
         logline!(
             "Guest",
@@ -393,110 +406,122 @@ pub fn run_guest(
     } else {
         format!("127.0.0.1:{local_port}")
     };
-    logline!("Guest", "ready: GuestReady emitted (url={url}); monitor loop started");
+    logline!(
+        "Guest",
+        "ready: GuestReady emitted (url={url}); monitor loop started"
+    );
     emitter.emit(Notice::GuestReady { url });
 
     let monitor = emitter.clone();
     let local_machine_id = local_profile.machine_id().to_string();
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_secs(5));
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(5));
 
-        if client
-            .call_ok(
-                ("c", "player_ping"),
-                |body| {
-                    let _ = serde_json::to_writer(
-                        body,
-                        &serde_json::json!({
-                            "machine_id": local_profile.machine_id(),
-                            "name": local_profile.name(),
-                            "vendor": local_profile.vendor(),
-                        }),
-                    );
-                },
-                || !monitor.can_capture(token),
-            )
-            .is_none()
-        {
-            let error = rpc_failure(&client);
-            logline!(
-                "Guest",
-                "monitor: player_ping failed (session {}): error={error:?}",
-                if client.is_alive() { "alive" } else { "closed" }
-            );
-            let _ = monitor.set_exception(token, error);
-            return;
-        }
-
-        let roster_bytes = match client.call_ok(
-            ("c", "player_profiles_list"),
-            |_| {},
-            || !monitor.can_capture(token),
-        ) {
-            Some(data) => data,
-            None => {
+            if client
+                .call_ok(
+                    ("c", "player_ping"),
+                    |body| {
+                        let _ = serde_json::to_writer(
+                            body,
+                            &serde_json::json!({
+                                "machine_id": local_profile.machine_id(),
+                                "name": local_profile.name(),
+                                "vendor": local_profile.vendor(),
+                            }),
+                        );
+                    },
+                    || !monitor.can_capture(token),
+                )
+                .is_none()
+            {
                 let error = rpc_failure(&client);
                 logline!(
                     "Guest",
-                    "monitor: player_profiles_list failed (session {}): error={error:?}",
+                    "monitor: player_ping failed (session {}): error={error:?}",
                     if client.is_alive() { "alive" } else { "closed" }
                 );
                 let _ = monitor.set_exception(token, error);
                 return;
             }
-        };
-        let Some(server_players) = parse_roster(&roster_bytes, &local_machine_id, &local_profile)
-        else {
-            logline!(
-                "Guest",
-                "monitor: roster invalid (ScaffoldingInvalidResponse): raw={:?}",
-                String::from_utf8_lossy(&roster_bytes)
-            );
-            let _ = monitor.set_exception(token, SessionError::ScaffoldingInvalidResponse);
-            return;
-        };
 
-        let action = {
-            let mut session = monitor.session().lock();
-            if !session.can_capture(token) {
-                return;
-            }
-            let alive = session
-                .easytier
-                .as_ref()
-                .map(|mesh| mesh.is_alive())
-                .unwrap_or(false);
-            if !alive {
-                logline!("Guest", "monitor: easytier-core exited (GuestEasytierCrash)");
-                Action::Exception(SessionError::GuestEasytierCrash)
-            } else {
-                reconcile(&mut session.profiles, server_players)
-            }
-        };
-
-        match action {
-            Action::None => {}
-            Action::Shared { joined, left } => {
-                if !joined.is_empty() || !left.is_empty() {
+            let roster_bytes = match client.call_ok(
+                ("c", "player_profiles_list"),
+                |_| {},
+                || !monitor.can_capture(token),
+            ) {
+                Some(data) => data,
+                None => {
+                    let error = rpc_failure(&client);
                     logline!(
                         "Guest",
-                        "monitor: roster changed, joined={:?} left={:?}",
-                        joined.iter().map(|p| p.machine_id().to_string()).collect::<Vec<_>>(),
-                        left
+                        "monitor: player_profiles_list failed (session {}): error={error:?}",
+                        if client.is_alive() { "alive" } else { "closed" }
                     );
+                    let _ = monitor.set_exception(token, error);
+                    return;
                 }
-                monitor.commit_shared(|_| {});
-                for profile in joined {
-                    monitor.emit(Notice::PlayerJoined { profile });
-                }
-                for machine_id in left {
-                    monitor.emit(Notice::PlayerLeft { machine_id });
-                }
-            }
-            Action::Exception(error) => {
-                logline!("Guest", "monitor: reconcile failed: error={error:?}");
-                let _ = monitor.set_exception(token, error);
+            };
+            let Some(server_players) =
+                parse_roster(&roster_bytes, &local_machine_id, &local_profile)
+            else {
+                logline!(
+                    "Guest",
+                    "monitor: roster invalid (ScaffoldingInvalidResponse): raw={:?}",
+                    String::from_utf8_lossy(&roster_bytes)
+                );
+                let _ = monitor.set_exception(token, SessionError::ScaffoldingInvalidResponse);
                 return;
+            };
+
+            let action = {
+                let mut session = monitor.session().lock();
+                if !session.can_capture(token) {
+                    return;
+                }
+                let alive = session
+                    .easytier
+                    .as_ref()
+                    .map(|mesh| mesh.is_alive())
+                    .unwrap_or(false);
+                if !alive {
+                    logline!(
+                        "Guest",
+                        "monitor: easytier-core exited (GuestEasytierCrash)"
+                    );
+                    Action::Exception(SessionError::GuestEasytierCrash)
+                } else {
+                    reconcile(&mut session.profiles, server_players)
+                }
+            };
+
+            match action {
+                Action::None => {}
+                Action::Shared { joined, left } => {
+                    if !joined.is_empty() || !left.is_empty() {
+                        logline!(
+                            "Guest",
+                            "monitor: roster changed, joined={:?} left={:?}",
+                            joined
+                                .iter()
+                                .map(|p| p.machine_id().to_string())
+                                .collect::<Vec<_>>(),
+                            left
+                        );
+                    }
+                    monitor.commit_shared(|_| {});
+                    for profile in joined {
+                        monitor.emit(Notice::PlayerJoined { profile });
+                    }
+                    for machine_id in left {
+                        monitor.emit(Notice::PlayerLeft { machine_id });
+                    }
+                }
+                Action::Exception(error) => {
+                    logline!("Guest", "monitor: reconcile failed: error={error:?}");
+                    let _ = monitor.set_exception(token, error);
+                    return;
+                }
             }
         }
     });
@@ -513,7 +538,10 @@ fn rpc_failure(client: &ScaffoldClient) -> SessionError {
 
 enum Action {
     None,
-    Shared { joined: Vec<Profile>, left: Vec<String> },
+    Shared {
+        joined: Vec<Profile>,
+        left: Vec<String>,
+    },
     Exception(SessionError),
 }
 
@@ -526,7 +554,12 @@ struct HostTarget {
 /// Locates the scaffolding node announced by the host inside the mesh.
 fn locate_host(players: &[EasyTierMember]) -> Option<HostTarget> {
     let (address, server_port) = players.iter().find_map(
-        |EasyTierMember { hostname, address, is_local, .. }| {
+        |EasyTierMember {
+             hostname,
+             address,
+             is_local,
+             ..
+         }| {
             let port = hostname.strip_prefix(SERVER_PREFIX)?.parse::<u16>().ok()?;
             if *is_local {
                 None
@@ -535,7 +568,10 @@ fn locate_host(players: &[EasyTierMember]) -> Option<HostTarget> {
             }
         },
     )?;
-    Some(HostTarget { address, server_port })
+    Some(HostTarget {
+        address,
+        server_port,
+    })
 }
 
 /// Outcome of one fingerprint probe against a scaffolding port.
@@ -600,7 +636,11 @@ fn probe_fingerprint(port: u16) -> ProbeResult {
 
 /// Turns the host's `c:player_profiles_list` JSON into local `Profile`s,
 /// marking the local player and validating that exactly one host is present.
-fn parse_roster(raw: &[u8], local_machine_id: &str, local_profile: &Profile) -> Option<Vec<Profile>> {
+fn parse_roster(
+    raw: &[u8],
+    local_machine_id: &str,
+    local_profile: &Profile,
+) -> Option<Vec<Profile>> {
     let root: Value = serde_json::from_slice(raw).ok()?;
     let list = root.as_array()?;
 
