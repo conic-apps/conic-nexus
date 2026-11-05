@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 //! Host example for the Conic Nexus C ABI.
 //!
 //! Build the library first from the crate root (`cargo build`), then run:
@@ -24,11 +25,11 @@
 
 use libloader::libloading::Library;
 use std::env;
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const CONIC_NEXUS_OK: i32 = 0;
@@ -145,7 +146,11 @@ fn configure(api: &Api, handle: *mut c_void, data_dir: &std::path::Path, motd: &
     let _ = std::fs::create_dir_all(data_dir);
     let data_dir_c = CString::new(data_dir.to_string_lossy().as_bytes()).unwrap();
     let config = ConicNexusConfig {
-        public_nodes: if mesh_peer_refs.is_empty() { ptr::null() } else { mesh_peer_refs.as_ptr() },
+        public_nodes: if mesh_peer_refs.is_empty() {
+            ptr::null()
+        } else {
+            mesh_peer_refs.as_ptr()
+        },
         public_nodes_count: mesh_peer_refs.len() as u32,
         data_dir: ConicNexusString {
             data: data_dir_c.as_ptr(),
@@ -166,7 +171,10 @@ fn poll_event(api: &Api, handle: *mut c_void) -> Option<(u64, i32, String)> {
     let mut raw = ConicNexusEvent {
         sequence: 0,
         r#type: 0,
-        payload: ConicNexusString { data: ptr::null(), len: 0 },
+        payload: ConicNexusString {
+            data: ptr::null(),
+            len: 0,
+        },
     };
     let rc = (api.poll_event)(handle, &mut raw);
     if rc == CONIC_NEXUS_ERR_NO_EVENT {
@@ -186,8 +194,14 @@ fn session_snapshot(api: &Api, handle: *mut c_void) -> (i32, String) {
     let mut state = ConicNexusState {
         version: 0,
         state: 0,
-        room_code: ConicNexusString { data: ptr::null(), len: 0 },
-        detail: ConicNexusString { data: ptr::null(), len: 0 },
+        room_code: ConicNexusString {
+            data: ptr::null(),
+            len: 0,
+        },
+        detail: ConicNexusString {
+            data: ptr::null(),
+            len: 0,
+        },
     };
     if (api.get_state)(handle, &mut state) != CONIC_NEXUS_OK {
         return (-1, String::new());
@@ -210,7 +224,9 @@ fn event_name(id: i32) -> &'static str {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let player_name = env::args().nth(1).unwrap_or_else(|| "Example Host".to_string());
+    let player_name = env::args()
+        .nth(1)
+        .unwrap_or_else(|| "Example Host".to_string());
 
     let lib_path = env::var_os("CONIC_NEXUS_LIB")
         .map(PathBuf::from)

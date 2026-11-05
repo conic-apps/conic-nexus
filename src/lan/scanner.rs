@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::addresses::local_addresses;
 use crate::logline;
 use socket2::{Domain, SockAddr, Socket, Type};
@@ -35,7 +36,10 @@ impl MinecraftScanner {
             }
         });
 
-        MinecraftScanner { ports, _keepalive: tx }
+        MinecraftScanner {
+            ports,
+            _keepalive: tx,
+        }
     }
 
     pub fn get_ports(&self) -> Vec<u16> {
@@ -58,7 +62,10 @@ where
                         .bind(&SockAddr::from(SocketAddrV4::new(*ip, 4445)))
                         .ok()?;
                     socket
-                        .join_multicast_v4(&Ipv4Addr::from_str("224.0.2.60").unwrap(), &Ipv4Addr::UNSPECIFIED)
+                        .join_multicast_v4(
+                            &Ipv4Addr::from_str("224.0.2.60").unwrap(),
+                            &Ipv4Addr::UNSPECIFIED,
+                        )
                         .ok()?;
                     socket
                 }
@@ -75,7 +82,9 @@ where
                     socket
                 }
             };
-            socket.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
+            socket
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .ok()?;
             Some(socket)
         })
         .collect();
@@ -98,7 +107,9 @@ where
 
         let now = SystemTime::now();
         for i in (0..seen.len()).rev() {
-            let expired = now.duration_since(seen[i].1).is_ok_and(|age| age.as_millis() >= 5_000);
+            let expired = now
+                .duration_since(seen[i].1)
+                .is_ok_and(|age| age.as_millis() >= 5_000);
             if expired {
                 dirty = true;
                 seen.remove(i);
@@ -110,8 +121,7 @@ where
                 continue;
             };
             // SAFETY: `length` bytes have been initialized by recv_from.
-            let bytes =
-                unsafe { mem::transmute::<&[MaybeUninit<u8>], &[u8]>(&buffer[..length]) };
+            let bytes = unsafe { mem::transmute::<&[MaybeUninit<u8>], &[u8]>(&buffer[..length]) };
             let text = String::from_utf8_lossy(bytes);
 
             let Some(between) = extract(&text, "[MOTD]", "[/MOTD]") else {

@@ -1,34 +1,20 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::peer::Profile;
 use crate::session::SessionStateId;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// An event delivered to the host application through the FFI queue.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
-    StateChanged {
-        state: SessionStateId,
-        version: u64,
-    },
-    PlayerJoined {
-        profile: Profile,
-    },
-    PlayerLeft {
-        machine_id: String,
-    },
-    HostReady {
-        room_code: String,
-        port: u16,
-    },
-    GuestReady {
-        url: String,
-    },
-    Fault {
-        code: u32,
-        message: String,
-    },
+    StateChanged { state: SessionStateId, version: u64 },
+    PlayerJoined { profile: Profile },
+    PlayerLeft { machine_id: String },
+    HostReady { room_code: String, port: u16 },
+    GuestReady { url: String },
+    Fault { code: u32, message: String },
 }
 
 impl Notice {

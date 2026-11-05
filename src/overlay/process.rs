@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::logline;
 use crate::overlay::argument::{Argument, PortForward, Proto};
 use crate::overlay::{EasyTierMember, NatType, PeerQuery};
@@ -79,7 +80,11 @@ fn extract(data_dir: &Path) -> io::Result<Factory> {
         }
     }
 
-    Ok(Factory { core, cli, data_dir: data_dir.to_path_buf() })
+    Ok(Factory {
+        core,
+        cli,
+        data_dir: data_dir.to_path_buf(),
+    })
 }
 
 /// A running `easytier-core` process with an RPC endpoint on the loopback.
@@ -100,7 +105,10 @@ pub fn create(data_dir: &Path, args: Vec<Argument>) -> io::Result<EasyTier> {
     fs::metadata(&factory.core)?;
 
     let rpc = Need::OverlayRpc.claim();
-    logline!("Overlay", "Starting easytier-core, rpc={rpc}, args={argv:?}");
+    logline!(
+        "Overlay",
+        "Starting easytier-core, rpc={rpc}, args={argv:?}"
+    );
 
     let mut command = Command::new(&factory.core);
     command
@@ -125,7 +133,11 @@ pub fn create(data_dir: &Path, args: Vec<Argument>) -> io::Result<EasyTier> {
     let watcher = Arc::clone(&process);
     thread::spawn(move || watch_exit(watcher));
 
-    Ok(EasyTier { process, rpc, factory })
+    Ok(EasyTier {
+        process,
+        rpc,
+        factory,
+    })
 }
 
 /// Polls the node's exit status and reports it once the process terminates.
@@ -170,25 +182,22 @@ fn push_flag(argv: &mut Vec<OsString>, argument: &Argument) {
         Argument::PublicServer(server) => emit("-p", Some(&os(server.to_string()))),
         Argument::NetworkName(name) => emit("--network-name", Some(&os(name.to_string()))),
         Argument::NetworkSecret(secret) => emit("--network-secret", Some(&os(secret.to_string()))),
-        Argument::Listener { address, proto } => emit(
-            "-l",
-            Some(&os(format!("{}://{address}", proto.name()))),
-        ),
-        Argument::PortForward(PortForward { local, remote, proto }) => emit(
+        Argument::Listener { address, proto } => {
+            emit("-l", Some(&os(format!("{}://{address}", proto.name()))))
+        }
+        Argument::PortForward(PortForward {
+            local,
+            remote,
+            proto,
+        }) => emit(
             "--port-forward",
             Some(&os(format!("{}://{local}/{remote}", proto.name()))),
         ),
         Argument::Dhcp => emit("-d", None),
         Argument::HostName(name) => emit("--hostname", Some(&os(name.to_string()))),
         Argument::IPv4(address) => emit("--ipv4", Some(&os(address.to_string()))),
-        Argument::TcpWhitelist(port) => emit(
-            "--tcp-whitelist",
-            Some(&os(port.to_string())),
-        ),
-        Argument::UdpWhitelist(port) => emit(
-            "--udp-whitelist",
-            Some(&os(port.to_string())),
-        ),
+        Argument::TcpWhitelist(port) => emit("--tcp-whitelist", Some(&os(port.to_string()))),
+        Argument::UdpWhitelist(port) => emit("--udp-whitelist", Some(&os(port.to_string()))),
         Argument::P2POnly => emit("--p2p-only", None),
         Argument::NoListener => emit("--no-listener", None),
     }
@@ -312,7 +321,9 @@ impl EasyTier {
         if status.success() {
             Ok(())
         } else {
-            Err(io::Error::other(format!("easytier-cli exited with {status:?}")))
+            Err(io::Error::other(format!(
+                "easytier-cli exited with {status:?}"
+            )))
         }
     }
 
@@ -370,9 +381,19 @@ pub fn query_peers(rpc: u16, cli: &Path) -> Option<PeerQuery> {
             .get("machine_id")
             .and_then(Value::as_str)
             .map(str::to_string);
-        members.push(EasyTierMember { hostname, address, is_local, nat, id, machine_id });
+        members.push(EasyTierMember {
+            hostname,
+            address,
+            is_local,
+            nat,
+            id,
+            machine_id,
+        });
     }
-    Some(PeerQuery { raw: stdout, members })
+    Some(PeerQuery {
+        raw: stdout,
+        members,
+    })
 }
 
 /// Reads back the rules the node currently keeps.
@@ -381,7 +402,14 @@ fn installed_forwards(
     cli: &Path,
 ) -> Option<HashMap<(Proto, SocketAddr, SocketAddr), ()>> {
     let stdout = Command::new(cli)
-        .args(["-p", &format!("127.0.0.1:{rpc}"), "-o", "json", "port-forward", "list"])
+        .args([
+            "-p",
+            &format!("127.0.0.1:{rpc}"),
+            "-o",
+            "json",
+            "port-forward",
+            "list",
+        ])
         .output()
         .ok()?
         .stdout;

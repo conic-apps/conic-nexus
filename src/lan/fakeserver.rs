@@ -1,6 +1,7 @@
+// Conic Nexus
+// Copyright 2022-2026 ConicMC developers. All rights reserved.
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// Copyright (c) 2026-present ConicMC Project Developers
 use crate::addresses::local_addresses;
 use crate::logline;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
@@ -18,15 +19,19 @@ impl FakeServer {
     pub fn create(port: u16, motd: String) -> FakeServer {
         let (tx, rx) = mpsc::channel::<()>();
         std::thread::spawn(move || announce(port, motd, rx));
-        FakeServer { port, _keepalive: tx }
+        FakeServer {
+            port,
+            _keepalive: tx,
+        }
     }
 }
 
 fn announce(port: u16, motd: String, signal: Receiver<()>) {
-    static V4_GROUP: SocketAddr =
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 2, 60)), 4445);
-    static V6_GROUP: SocketAddr =
-        SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0xFF75, 0x230, 0, 0, 0, 0, 0, 0x60)), 4445);
+    static V4_GROUP: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 2, 60)), 4445);
+    static V6_GROUP: SocketAddr = SocketAddr::new(
+        IpAddr::V6(Ipv6Addr::new(0xFF75, 0x230, 0, 0, 0, 0, 0, 0x60)),
+        4445,
+    );
 
     let sockets: Vec<(UdpSocket, &'static SocketAddr)> = local_addresses()
         .iter()

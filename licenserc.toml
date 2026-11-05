@@ -1,0 +1,17 @@
+# Conic Nexus
+# Copyright 2022-2026 ConicMC developers. All rights reserved.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+[header]
+text = """
+Conic Nexus
+Copyright 2022-2026 ConicMC developers. All rights reserved.
+SPDX-License-Identifier: MIT OR Apache-2.0
+
+"""
+
+[files]
+root = "{{ config_dir }}"
+includes = ["**/*.rs", "**/*.h", "**/*.toml"]
+excludes = ["target/**"]
+
