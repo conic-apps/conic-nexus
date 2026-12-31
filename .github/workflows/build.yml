@@ -130,11 +130,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-22.04
+          - platform: ubuntu-24.04
             arch: x64
-            vm_arch: x86-64
+            vm_arch: ""
             target: x86_64-unknown-freebsd
-          - platform: ubuntu-22.04-arm
+          - platform: ubuntu-24.04-arm
             arch: arm64
             vm_arch: aarch64
             target: aarch64-unknown-freebsd
