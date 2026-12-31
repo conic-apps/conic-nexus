@@ -1,6 +1,6 @@
 // Conic Nexus
 // Copyright 2022-2026 ConicMC developers. All rights reserved.
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-3.0-only
 
 //! C ABI surface of Conic Nexus, a multiplayer runtime component loaded by the
 //! Conic launcher (typically through libloader). The launcher interacts with
@@ -423,17 +423,18 @@ pub unsafe extern "C" fn conic_nexus_query_peers(
                 return Err(CONIC_NEXUS_ERR_INVALID_ARGUMENT);
             }
 
-            // Only the RPC endpoint and the CLI path are needed; the query
-            // itself spawns a process, so it must not hold the session lock.
+            // Clone the query handle and drop the session lock before querying
+            // the in-process EasyTier RPC service.
             let emitter = ctx.emitter();
             let session = emitter.session().lock();
-            let (rpc, cli) = match session.easytier.as_ref() {
-                Some(mesh) => (mesh.rpc_port(), mesh.cli_path()),
+            let query_handle = match session.easytier.as_ref() {
+                Some(mesh) => mesh.query_handle(),
                 None => return Err(CONIC_NEXUS_ERR_BAD_STATE),
             };
             drop(session);
 
-            let players = crate::overlay::query_peers(rpc, &cli)
+            let players = query_handle
+                .query_peers()
                 .ok_or(CONIC_NEXUS_ERR_INTERNAL)?
                 .members;
 

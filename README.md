@@ -10,9 +10,9 @@ exclusively through the C ABI declared in `include/conic_nexus.h`. This guide is
 the integration contract: **everything an embedder needs to know is in this
 document and in `include/conic_nexus.h` — no source reading required.**
 
-- License: MIT OR Apache-2.0
+- License: LGPL-3.0-only
 - Crate type: `cdylib` + `rlib`
-- Edition 2024, rust-version 1.85
+- Edition 2024, rust-version 1.95
 
 ---
 
@@ -54,27 +54,17 @@ cargo build            # produces target/debug/libconic_nexus.dylib (+ .rlib)
 cargo test --lib       # room-code parse/mint tests
 ```
 
-### Why the first build downloads EasyTier
+### Embedded in-process EasyTier runtime
 
-Conic Nexus embeds a full EasyTier runtime (`easytier-core` and `easytier-cli`,
-v2.6.4) so the delivered library is self-contained: the launcher does not need
-to install or manage anything. During the first build, `build.rs` downloads the
-prebuilt EasyTier release for the target platform from the EasyTier GitHub
-releases, repacks it with LZMA2 + BCJ into
-`.easytier/v2.6.4/<platform>/easytier.7z`, and embeds that archive into the
-library. The build therefore needs network access **once per EasyTier version**
-per checkout; afterwards the cached archive is reused.
+Conic Nexus links the `easytier` Rust crate (v2.6.4) directly in-process in
+userspace `no_tun` + `smoltcp` mode. No external EasyTier binaries are
+downloaded, extracted, or spawned as child processes at runtime, which allows
+building natively for Linux (`x86_64`, `aarch64`, `armv7`), FreeBSD (`x86_64`,
+`aarch64`), macOS, and Windows.
 
-EasyTier is **LGPL-3.0** licensed, and its binaries are redistributed inside
-the library. The license text and copyright notice are preserved in
+EasyTier is **LGPL-3.0** licensed, so Conic Nexus is distributed under
+`LGPL-3.0-only` ([`LICENSE`](LICENSE)). Third-party notices are preserved in
 [`THIRD_PARTY_LICENSE`](THIRD_PARTY_LICENSE).
-
-### How EasyTier is released at runtime
-
-The archive is *not* kept in memory. On the first session (and on every
-`conic_nexus_create`), the binaries are extracted to
-`<data_dir>/embedded-easytier` and spawned as normal child processes on demand.
-Extraction happens lazily and only if the target directory is missing or stale.
 
 ### What `data_dir` is for
 
@@ -926,16 +916,16 @@ Environment overrides used by both examples:
 ## 17. Project Layout
 
 ```
-build.rs        downloads/repacks/embeds EasyTier binaries (7z)
+build.rs        build script (emits crate metadata)
 include/        conic_nexus.h (C ABI declaration — the integration contract)
-LICENSE-MIT / LICENSE-APACHE   project licenses
-THIRD_PARTY_LICENSE            EasyTier LGPL-3.0 text and copyright notice
+LICENSE         GNU Lesser General Public License v3.0
+THIRD_PARTY_LICENSE            EasyTier LGPL-3.0 notice
 src/ffi.rs      C ABI, handle table, result codes
 src/engine.rs   session state machine, event queue
 src/room.rs     room-code minting/parsing
 src/wire/       scaffolding client/server + framing
 src/lan/        LAN server scanner + fake server
-src/overlay/    easytier-core spawn, RPC peer queries, port-forwards
+src/overlay/    in-process EasyTier NetworkInstance, RPC queries, port-forwards
 src/flows/      host and guest orchestration
 src/ports.rs    dynamic port allocation
 ```
@@ -951,11 +941,10 @@ cross-network Minecraft LAN multiplayer possible.
 
 ## License
 
-Conic Nexus is dual-licensed under the MIT License and the Apache License
-Version 2.0, at your option:
+Conic Nexus is licensed under the **GNU Lesser General Public License version
+3.0** (`LGPL-3.0-only`):
 
-- [LICENSE-MIT](LICENSE-MIT)
-- [LICENSE-APACHE](LICENSE-APACHE)
+- [LICENSE](LICENSE)
 
 The scaffolding wire protocol and room-code scheme are required for
 interoperability with the Terracotta ecosystem and are documented in this
@@ -963,8 +952,7 @@ README (§12, §13) as the protocol contract.
 
 ### Third-party notices
 
-Conic Nexus embeds and redistributes the prebuilt EasyTier binaries
-(`easytier-core`, `easytier-cli`, v2.6.4), which are licensed under the
+Conic Nexus links the `easytier` crate (v2.6.4), which is licensed under the
 **GNU Lesser General Public License version 3.0**. EasyTier is developed by the
 EasyTier project ([github.com/EasyTier/EasyTier](https://github.com/EasyTier/EasyTier)).
 The full LGPL-3.0 text and the EasyTier copyright notice are preserved in

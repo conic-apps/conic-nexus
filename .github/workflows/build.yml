@@ -31,7 +31,6 @@ jobs:
         run: |
           echo "text=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
-
   build:
     needs: get-version
 
@@ -55,6 +54,11 @@ jobs:
             arch: arm64
             target: aarch64-unknown-linux-gnu
 
+          - platform: ubuntu-22.04
+            arch: armv7
+            target: armv7-unknown-linux-gnueabihf
+            cross: true
+
           - platform: windows-2025
             arch: x64
             target: x86_64-pc-windows-msvc
@@ -68,6 +72,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install protobuf compiler (Linux)
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+          fi
+
+      - name: Install protobuf compiler (macOS)
+        if: startsWith(matrix.platform, 'macos')
+        run: brew install protobuf
+
+      - name: Install protobuf compiler (Windows)
+        if: startsWith(matrix.platform, 'windows')
+        uses: arduino/setup-protoc@v3
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -77,6 +98,10 @@ jobs:
         uses: swatinem/rust-cache@v2
 
       - name: Build
+        env:
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+          CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+          CXX_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-g++
         run: |
           cargo build --release --target ${{ matrix.target }}
 
@@ -99,10 +124,47 @@ jobs:
           name: conic-nexus-${{ matrix.arch }}-${{ matrix.platform }}
           path: release/
 
+  build-freebsd:
+    needs: get-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            arch: x64
+            vm_arch: x86-64
+            target: x86_64-unknown-freebsd
+          - platform: ubuntu-22.04-arm
+            arch: arm64
+            vm_arch: aarch64
+            target: aarch64-unknown-freebsd
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build on FreeBSD 14.2
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.2"
+          arch: ${{ matrix.vm_arch }}
+          mem: 8G
+          prepare: |
+            pkg install -y rust protobuf pkgconf
+          run: |
+            cargo build --release
+            mkdir -p release
+            cp target/release/libconic_nexus.so release/libconic_nexus_${{ matrix.target }}.so
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: conic-nexus-${{ matrix.arch }}-freebsd
+          path: release/
 
   release:
     needs:
       - build
+      - build-freebsd
       - get-version
 
     runs-on: ubuntu-22.04

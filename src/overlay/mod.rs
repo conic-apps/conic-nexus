@@ -1,11 +1,11 @@
 // Conic Nexus
 // Copyright 2022-2026 ConicMC developers. All rights reserved.
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-3.0-only
 
 use crate::overlay::argument::Argument;
 use std::io;
 use std::net::Ipv4Addr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub mod argument;
 pub mod process;
@@ -49,16 +49,12 @@ pub enum NatType {
     SymmetricEasyDecrease,
 }
 
-/// Spawns `easytier-core` for `data_dir` with the given arguments.
+/// Starts an in-process EasyTier mesh instance with the given arguments.
 pub fn create(data_dir: &Path, args: Vec<Argument>) -> io::Result<EasyTier> {
     process::create(data_dir, args).map(EasyTier)
 }
 
-/// Queries the mesh membership of a running node through its RPC endpoint.
-/// Spawns `easytier-cli` and parses the `peer` listing, keeping the raw output.
-pub fn query_peers(rpc: u16, cli: &Path) -> Option<PeerQuery> {
-    process::query_peers(rpc, cli)
-}
+pub use process::QueryHandle;
 
 /// Handle to a running mesh node.
 pub struct EasyTier(pub(crate) process::EasyTier);
@@ -76,8 +72,8 @@ impl EasyTier {
         self.0.rpc()
     }
 
-    pub fn cli_path(&self) -> PathBuf {
-        self.0.cli().to_path_buf()
+    pub fn query_handle(&self) -> QueryHandle {
+        self.0.query_handle()
     }
 
     pub fn get_players(&self) -> Option<PeerQuery> {

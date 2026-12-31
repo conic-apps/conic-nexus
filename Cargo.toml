@@ -1,19 +1,18 @@
 # Conic Nexus
 # Copyright 2022-2026 ConicMC developers. All rights reserved.
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-3.0-only
 
 [package]
 name = "conic-nexus"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.85"
-license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+license = "LGPL-3.0-only"
 description = "Conic Nexus: a protocol-compatible multiplayer runtime for the Conic launcher, exposed as a component through a C ABI."
 repository = "https://github.com/conic-apps/conic-nexus"
 readme = "README.md"
 
-# Version of the embedded EasyTier release. Used by build.rs to download the
-# prebuilt easytier-core / easytier-cli binaries and repack them.
+# Version of the linked EasyTier crate, reported in protocol vendor banners.
 [package.metadata.easytier]
 version = "v2.6.4"
 
@@ -22,6 +21,15 @@ name = "conic_nexus"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+easytier = { git = "https://github.com/EasyTier/EasyTier.git", tag = "v2.6.4", default-features = false, features = [
+    "wireguard",
+    "websocket",
+    "smoltcp",
+    "kcp",
+    "quic",
+    "faketcp",
+    "zstd",
+] }
 tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -30,20 +38,20 @@ parking_lot = "0.12"
 rand_core = { version = "0.9", features = ["os_rng"] }
 hex = "0.4"
 local-ip-address = "0.6"
-sevenz-rust2 = "0.18"
-
-[build-dependencies]
-sevenz-rust2 = "0.18"
-zip = "0.6"
-reqwest = { version = "0.12", features = ["blocking"] }
-toml = "0.8"
 
 [profile.dev]
 incremental = true
 
 [profile.release]
-panic = "abort"
+# Keep unwind enabled so `ffi::caught` (`catch_unwind`) isolates panics inside
+# the embedded EasyTier runtime instead of aborting the host launcher process.
+panic = "unwind"
 codegen-units = 1
 lto = true
 opt-level = "z"
 strip = true
+
+[patch.crates-io]
+# `netdev 0.31.0` (via `natpmp 0.5.0`) assumes `c_char` is `i8` in its BSD
+# `AF_LINK` MAC-address parser, which fails to compile on `aarch64-unknown-freebsd`.
+netdev = { path = "patches/netdev" }

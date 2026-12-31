@@ -1,271 +1,237 @@
 // Conic Nexus
 // Copyright 2022-2026 ConicMC developers. All rights reserved.
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-3.0-only
+
+//! In-process EasyTier mesh runtime backed directly by the `easytier` crate.
+//!
+//! Replaces the legacy embedded-7z subprocess model (`easytier-core` +
+//! `easytier-cli` over loopback RPC) so Conic Nexus compiles and runs natively
+//! on every Rust target including FreeBSD (`x86_64` / `aarch64`) and Linux
+//! (`x86_64` / `aarch64` / `armv7`).
 
 use crate::logline;
 use crate::overlay::argument::{Argument, PortForward, Proto};
 use crate::overlay::{EasyTierMember, NatType, PeerQuery};
-use crate::ports::Need;
+use easytier::common::config::{
+    ConfigFileControl, ConfigLoader, NetworkIdentity, PeerConfig, PortForwardConfig,
+    TomlConfigLoader, gen_default_flags,
+};
+use easytier::launcher::NetworkInstance;
+use easytier::proto::api::config::{
+    ConfigPatchAction, InstanceConfigPatch, PatchConfigRequest, PortForwardPatch,
+};
+use easytier::proto::api::instance::{
+    ListPeerRequest, ListPortForwardRequest, ListRouteRequest, ShowNodeInfoRequest,
+    list_peer_route_pair,
+};
+use easytier::proto::common::{
+    CompressionAlgoPb, NatType as ProtoNatType, PortForwardConfigPb, SocketType,
+};
+use easytier::proto::rpc_types::controller::BaseController;
+use easytier::rpc_service::InstanceRpcService;
 use parking_lot::Mutex;
-use serde_json::Value;
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
-use std::io::{self, BufRead, BufReader, Cursor};
+use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
 use std::str::FromStr;
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
-use std::{env, fs};
 
-/// Metadata describing the embedded EasyTier release: the executable names and
-/// the compressed archive bytes, resolved at build time.
-static BUNDLE: LazyLock<(&str, &str, &'static [u8])> = LazyLock::new(|| {
-    (
-        include_str!(env!("CONNECT_ET_ENTRY_CONF")).trim(),
-        include_str!(env!("CONNECT_ET_CLI_CONF")).trim(),
-        include_bytes!(env!("CONNECT_ET_ARCHIVE")),
-    )
-});
-
-/// One factory per data directory; extracting the 7z twice would be wasteful.
-static FACTORY: OnceLock<Mutex<Option<Arc<Factory>>>> = OnceLock::new();
-
-struct Factory {
-    core: PathBuf,
-    cli: PathBuf,
-    data_dir: PathBuf,
+/// No-op kept for API compatibility with callers that previously extracted
+/// embedded EasyTier executables before starting a session.
+pub fn ensure(_data_dir: &Path) -> io::Result<()> {
+    Ok(())
 }
-fn factory_for(data_dir: &Path) -> io::Result<Arc<Factory>> {
-    let lock = FACTORY.get_or_init(|| Mutex::new(None));
-    let mut guard = lock.lock();
-    if let Some(existing) = guard.as_ref().filter(|f| f.data_dir == data_dir) {
-        return Ok(existing.clone());
+
+/// Cloneable handle used to query an active in-process EasyTier instance
+/// without holding the session lock.
+#[derive(Clone)]
+pub struct QueryHandle {
+    instance: Arc<Mutex<NetworkInstance>>,
+}
+
+impl QueryHandle {
+    pub fn query_peers(&self) -> Option<PeerQuery> {
+        let api_service = self.instance.lock().get_api_service()?;
+        query_peers_via_service(api_service)
     }
-    let built = Arc::new(extract(data_dir)?);
-    *guard = Some(built.clone());
-    Ok(built)
 }
 
-/// Ensures the EasyTier binaries are extracted and executable for `data_dir`,
-/// so that spawning later cannot fail for filesystem reasons.
-pub fn ensure(data_dir: &Path) -> io::Result<()> {
-    factory_for(data_dir).map(drop)
-}
-
-fn extract(data_dir: &Path) -> io::Result<Factory> {
-    let target = data_dir.join("embedded-easytier");
-    fs::create_dir_all(&target)?;
-
-    logline!(
-        "Overlay",
-        "Releasing easytier-core/cli into {}",
-        target.display()
-    );
-    sevenz_rust2::decompress(Cursor::new(BUNDLE.2.to_vec()), &target)
-        .map_err(|error| io::Error::other(error.to_string()))?;
-
-    let core = target.join(BUNDLE.0);
-    let cli = target.join(BUNDLE.1);
-
-    #[cfg(target_family = "unix")]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for binary in [&core, &cli] {
-            let mut permissions = fs::metadata(binary)?.permissions();
-            permissions.set_mode(permissions.mode() | 0o100);
-            fs::set_permissions(binary, permissions)?;
-        }
-    }
-
-    Ok(Factory {
-        core,
-        cli,
-        data_dir: data_dir.to_path_buf(),
-    })
-}
-
-/// A running `easytier-core` process with an RPC endpoint on the loopback.
+/// A running in-process EasyTier mesh instance.
 pub struct EasyTier {
-    process: Arc<Mutex<Child>>,
-    rpc: u16,
-    factory: Arc<Factory>,
+    instance: Arc<Mutex<NetworkInstance>>,
 }
 
-pub fn create(data_dir: &Path, args: Vec<Argument>) -> io::Result<EasyTier> {
-    let factory = factory_for(data_dir)?;
-
-    let mut argv: Vec<OsString> = Vec::with_capacity(args.len() * 2);
-    for argument in args {
-        push_flag(&mut argv, &argument);
-    }
-
-    fs::metadata(&factory.core)?;
-
-    let rpc = Need::OverlayRpc.claim();
+pub fn create(_data_dir: &Path, args: Vec<Argument>) -> io::Result<EasyTier> {
+    let config = build_config(&args).map_err(io::Error::other)?;
     logline!(
         "Overlay",
-        "Starting easytier-core, rpc={rpc}, args={argv:?}"
+        "Starting in-process EasyTier instance (network={})",
+        config.get_network_identity().network_name
     );
 
-    let mut command = Command::new(&factory.core);
-    command
-        .args(&argv)
-        .arg("-r")
-        .arg(rpc.to_string())
-        .current_dir(env::temp_dir())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-
-    let mut child = command.spawn()?;
-
-    forward_lines(&mut child, |line| logline!("Overlay", "{line}"));
-
-    let process = Arc::new(Mutex::new(child));
-    let watcher = Arc::clone(&process);
-    thread::spawn(move || watch_exit(watcher));
+    let mut instance = NetworkInstance::new(config, ConfigFileControl::STATIC_CONFIG);
+    instance
+        .start()
+        .map_err(|error| io::Error::other(format!("failed to start EasyTier: {error}")))?;
 
     Ok(EasyTier {
-        process,
-        rpc,
-        factory,
+        instance: Arc::new(Mutex::new(instance)),
     })
 }
 
-/// Polls the node's exit status and reports it once the process terminates.
-/// Output lines are streamed live by `forward_lines`, so no buffer is kept
-/// here: whoever consumes the log ring sees the latest lines in real time.
-fn watch_exit(process: Arc<Mutex<Child>>) {
-    let status = loop {
-        match process.lock().try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => thread::sleep(Duration::from_millis(100)),
-            Err(_) => break None,
-        }
-    };
+fn build_config(args: &[Argument]) -> Result<TomlConfigLoader, String> {
+    let cfg = TomlConfigLoader::default();
+    let mut flags = gen_default_flags();
+    let mut network_name = String::new();
+    let mut network_secret = String::new();
+    let mut peers: Vec<PeerConfig> = Vec::new();
+    let mut listeners = Vec::new();
+    let mut no_listener = false;
+    let mut port_forwards: Vec<PortForwardConfig> = Vec::new();
+    let mut tcp_whitelist: Vec<String> = Vec::new();
+    let mut udp_whitelist: Vec<String> = Vec::new();
 
-    match status {
-        Some(status) => logline!(
-            "Overlay",
-            "easytier-core exited: code={:?}, success={}",
-            status.code(),
-            status.success()
-        ),
-        None => logline!("Overlay", "easytier-core exited: status=[unknown]"),
+    for argument in args {
+        match argument {
+            Argument::NoTun => flags.no_tun = true,
+            Argument::Compression(method) => {
+                flags.data_compress_algo = match method.as_ref() {
+                    "zstd" => CompressionAlgoPb::Zstd as i32,
+                    _ => CompressionAlgoPb::None as i32,
+                };
+            }
+            Argument::MultiThread => flags.multi_thread = true,
+            Argument::LatencyFirst => flags.latency_first = true,
+            Argument::EnableKcpProxy => flags.enable_kcp_proxy = true,
+            Argument::P2POnly => flags.p2p_only = true,
+            Argument::PublicServer(server) => {
+                let uri = server
+                    .parse()
+                    .map_err(|error| format!("invalid public server URI '{server}': {error}"))?;
+                peers.push(PeerConfig {
+                    uri,
+                    peer_public_key: None,
+                });
+            }
+            Argument::NetworkName(name) => network_name = name.to_string(),
+            Argument::NetworkSecret(secret) => network_secret = secret.to_string(),
+            Argument::Listener { address, proto } => {
+                let raw = format!("{}://{address}", proto.name());
+                let uri = raw
+                    .parse()
+                    .map_err(|error| format!("invalid listener URI '{raw}': {error}"))?;
+                listeners.push(uri);
+            }
+            Argument::NoListener => no_listener = true,
+            Argument::PortForward(PortForward {
+                local,
+                remote,
+                proto,
+            }) => {
+                port_forwards.push(PortForwardConfig {
+                    bind_addr: *local,
+                    dst_addr: *remote,
+                    proto: proto.name().to_string(),
+                });
+            }
+            Argument::Dhcp => cfg.set_dhcp(true),
+            Argument::HostName(name) => cfg.set_hostname(Some(name.to_string())),
+            Argument::IPv4(address) => {
+                let cidr = format!("{address}/24")
+                    .parse()
+                    .map_err(|error| format!("invalid IPv4 '{address}': {error}"))?;
+                cfg.set_ipv4(Some(cidr));
+            }
+            Argument::TcpWhitelist(port) => tcp_whitelist.push(port.to_string()),
+            Argument::UdpWhitelist(port) => udp_whitelist.push(port.to_string()),
+        }
     }
+
+    cfg.set_inst_name(network_name.clone());
+    cfg.set_network_identity(NetworkIdentity::new(network_name, network_secret));
+    cfg.set_peers(peers);
+    if no_listener {
+        cfg.set_listeners(Vec::new());
+    } else if !listeners.is_empty() {
+        cfg.set_listeners(listeners);
+    }
+    if !port_forwards.is_empty() {
+        cfg.set_port_forwards(port_forwards);
+    }
+    if !tcp_whitelist.is_empty() {
+        cfg.set_tcp_whitelist(tcp_whitelist);
+    }
+    if !udp_whitelist.is_empty() {
+        cfg.set_udp_whitelist(udp_whitelist);
+    }
+    cfg.set_flags(flags);
+    Ok(cfg)
 }
 
-fn push_flag(argv: &mut Vec<OsString>, argument: &Argument) {
-    let os = |value: String| -> OsString { value.into() };
-
-    let mut emit = |flag: &'static str, value: Option<&OsStr>| {
-        argv.push(flag.into());
-        if let Some(value) = value {
-            argv.push(value.to_owned());
-        }
-    };
-
-    match argument {
-        Argument::NoTun => emit("--no-tun", None),
-        Argument::Compression(method) => emit("--compression", Some(&os(method.to_string()))),
-        Argument::MultiThread => emit("--multi-thread", None),
-        Argument::LatencyFirst => emit("--latency-first", None),
-        Argument::EnableKcpProxy => emit("--enable-kcp-proxy", None),
-        Argument::PublicServer(server) => emit("-p", Some(&os(server.to_string()))),
-        Argument::NetworkName(name) => emit("--network-name", Some(&os(name.to_string()))),
-        Argument::NetworkSecret(secret) => emit("--network-secret", Some(&os(secret.to_string()))),
-        Argument::Listener { address, proto } => {
-            emit("-l", Some(&os(format!("{}://{address}", proto.name()))))
-        }
-        Argument::PortForward(PortForward {
-            local,
-            remote,
-            proto,
-        }) => emit(
-            "--port-forward",
-            Some(&os(format!("{}://{local}/{remote}", proto.name()))),
-        ),
-        Argument::Dhcp => emit("-d", None),
-        Argument::HostName(name) => emit("--hostname", Some(&os(name.to_string()))),
-        Argument::IPv4(address) => emit("--ipv4", Some(&os(address.to_string()))),
-        Argument::TcpWhitelist(port) => emit("--tcp-whitelist", Some(&os(port.to_string()))),
-        Argument::UdpWhitelist(port) => emit("--udp-whitelist", Some(&os(port.to_string()))),
-        Argument::P2POnly => emit("--p2p-only", None),
-        Argument::NoListener => emit("--no-listener", None),
-    }
-}
-
-/// Re-emits every line of the child's stdout and stderr into `handle`.
-fn forward_lines<F>(child: &mut Child, handle: F)
+/// Runs an async RPC call synchronously without colliding with any Tokio
+/// runtime that might already be active on the caller's thread.
+fn run_async<F, T>(future: F) -> Option<T>
 where
-    F: Fn(String) + Send + Sized + Clone + 'static,
+    F: std::future::Future<Output = T> + Send + 'static,
+    T: Send + 'static,
 {
-    let stdout = child.stdout.take().expect("stdout piped");
-    let stdout_handle = handle.clone();
-    thread::spawn(move || {
-        let reader = BufReader::new(stdout);
-        for line in reader.lines().map_while(Result::ok) {
-            stdout_handle(line);
-        }
-    });
-
-    let stderr = child.stderr.take().expect("stderr piped");
-    thread::spawn(move || {
-        let reader = BufReader::new(stderr);
-        for line in reader.lines().map_while(Result::ok) {
-            handle(line);
-        }
-    });
+    let execute = move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?;
+        Some(rt.block_on(future))
+    };
+    if tokio::runtime::Handle::try_current().is_ok() {
+        thread::spawn(execute).join().ok().flatten()
+    } else {
+        execute()
+    }
 }
 
 impl EasyTier {
     pub fn is_alive(&self) -> bool {
-        matches!(self.process.lock().try_wait(), Ok(None))
+        self.instance.lock().is_easytier_running()
     }
 
     pub fn pid(&self) -> u32 {
-        self.process.lock().id()
+        std::process::id()
     }
 
     pub fn rpc(&self) -> u16 {
-        self.rpc
+        0
     }
 
-    pub fn cli(&self) -> &Path {
-        &self.factory.cli
-    }
-
-    /// Queries the mesh membership through the EasyTier RPC.
-    pub fn get_players(&self) -> Option<PeerQuery> {
-        query_peers(self.rpc, &self.factory.cli)
-    }
-
-    /// Registers port-forwarding rules.
-    ///
-    /// `easytier-cli` drives a running node over its RPC endpoint, which is
-    /// not answering until the node has come up. The endpoint is therefore
-    /// polled first, then every rule is submitted once and the node is asked
-    /// which rules it actually keeps; rules still missing after a second
-    /// submission are reported as failed.
-    pub fn add_port_forward(&self, forwards: &[PortForward]) -> Result<(), Vec<String>> {
-        if !wait_for_rpc(self.rpc, &self.factory.cli) {
-            logline!("Overlay", "easytier RPC did not answer in time");
-            return Err(forwards.iter().map(describe).collect());
+    pub fn query_handle(&self) -> QueryHandle {
+        QueryHandle {
+            instance: Arc::clone(&self.instance),
         }
+    }
+
+    /// Queries the mesh membership through the in-process EasyTier RPC service.
+    pub fn get_players(&self) -> Option<PeerQuery> {
+        let api_service = self.instance.lock().get_api_service()?;
+        query_peers_via_service(api_service)
+    }
+
+    /// Registers port-forwarding rules through EasyTier's in-process config RPC.
+    pub fn add_port_forward(&self, forwards: &[PortForward]) -> Result<(), Vec<String>> {
+        let Some(api_service) = self.wait_for_api_service() else {
+            logline!(
+                "Overlay",
+                "in-process EasyTier RPC service did not become ready in time"
+            );
+            return Err(forwards.iter().map(describe).collect());
+        };
 
         let mut pending: Vec<&PortForward> = forwards.iter().collect();
         for _ in 0..2 {
             let mut remaining = Vec::new();
             for forward in pending {
-                if let Err(error) = self.submit(forward) {
+                if let Err(error) = submit_port_forward(Arc::clone(&api_service), forward) {
                     logline!(
                         "Overlay",
                         "port-forward add failed for {}: {error}",
@@ -275,7 +241,7 @@ impl EasyTier {
                 }
             }
 
-            pending = match installed_forwards(self.rpc, &self.factory.cli) {
+            pending = match installed_forwards(Arc::clone(&api_service)) {
                 Some(installed) => remaining
                     .into_iter()
                     .filter(|forward| {
@@ -301,167 +267,211 @@ impl EasyTier {
         Err(failures)
     }
 
-    /// Runs a single `easytier-cli port-forward add` and reports whether the
-    /// node accepted the rule.
-    fn submit(&self, forward: &PortForward) -> io::Result<()> {
-        let mut child = self
-            .start_cli()
-            .args([
-                "-p",
-                &format!("127.0.0.1:{}", self.rpc),
-                "port-forward",
-                "add",
-                forward.proto.name(),
-                &forward.local.to_string(),
-                &forward.remote.to_string(),
-            ])
-            .spawn()?;
-        forward_lines(&mut child, |line| logline!("Overlay", "{line}"));
-        let status = child.wait()?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!(
-                "easytier-cli exited with {status:?}"
-            )))
+    fn wait_for_api_service(&self) -> Option<Arc<dyn InstanceRpcService>> {
+        let deadline = SystemTime::now() + RPC_READY_GRACE;
+        while SystemTime::now() < deadline {
+            if let Some(service) = self.instance.lock().get_api_service() {
+                return Some(service);
+            }
+            thread::sleep(RPC_READY_POLL);
         }
-    }
-
-    fn start_cli(&self) -> Command {
-        let mut command = Command::new(&self.factory.cli);
-        command
-            .current_dir(env::temp_dir())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        command
+        None
     }
 }
 
-/// How long the RPC endpoint is allowed to take before the first `add`.
 const RPC_READY_GRACE: Duration = Duration::from_secs(10);
-/// How often the RPC readiness and confirmation polls run.
-const RPC_READY_POLL: Duration = Duration::from_millis(250);
+const RPC_READY_POLL: Duration = Duration::from_millis(100);
 
-/// Polls the node's RPC endpoint (via a `peer` query) until it answers.
-fn wait_for_rpc(rpc: u16, cli: &Path) -> bool {
-    let deadline = SystemTime::now() + RPC_READY_GRACE;
-    while SystemTime::now() < deadline {
-        if query_peers(rpc, cli).is_some() {
-            return true;
-        }
-        thread::sleep(RPC_READY_POLL);
+fn submit_port_forward(
+    api_service: Arc<dyn InstanceRpcService>,
+    forward: &PortForward,
+) -> io::Result<()> {
+    let socket_type = match forward.proto {
+        Proto::Tcp => SocketType::Tcp,
+        Proto::Udp => SocketType::Udp,
+    };
+    let bind_addr = forward.local;
+    let dst_addr = forward.remote;
+    let result = run_async(async move {
+        let request = PatchConfigRequest {
+            instance: None,
+            patch: Some(InstanceConfigPatch {
+                port_forwards: vec![PortForwardPatch {
+                    action: ConfigPatchAction::Add.into(),
+                    cfg: Some(PortForwardConfigPb {
+                        bind_addr: Some(bind_addr.into()),
+                        dst_addr: Some(dst_addr.into()),
+                        socket_type: socket_type.into(),
+                    }),
+                }],
+                ..Default::default()
+            }),
+        };
+        api_service
+            .get_config_service()
+            .patch_config(BaseController::default(), request)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    });
+    match result {
+        Some(Ok(())) => Ok(()),
+        Some(Err(error)) => Err(io::Error::other(error)),
+        None => Err(io::Error::other("failed to execute port-forward RPC")),
     }
-    false
 }
 
-/// Queries a node's RPC endpoint for its peer table.
-pub fn query_peers(rpc: u16, cli: &Path) -> Option<PeerQuery> {
-    let stdout = Command::new(cli)
-        .args(["-p", &format!("127.0.0.1:{rpc}"), "-o", "json", "peer"])
-        .output()
-        .ok()?
-        .stdout;
-    let stdout = String::from_utf8(stdout).ok()?;
-    let root: serde_json::Value = serde_json::from_str(&stdout).ok()?;
-
-    let mut members = Vec::new();
-    for item in root.as_array()? {
-        let object = item.as_object()?;
-        let hostname = object.get("hostname")?.as_str()?.to_string();
-        let address = Ipv4Addr::from_str(object.get("ipv4")?.as_str()?).ok();
-        let is_local = object.get("cost")?.as_str()? == "Local";
-        let nat = parse_nat(object.get("nat_type")?.as_str()?)?;
-        let id = object.get("id").and_then(Value::as_str).map(str::to_string);
-        let machine_id = object
-            .get("machine_id")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        members.push(EasyTierMember {
-            hostname,
-            address,
-            is_local,
-            nat,
-            id,
-            machine_id,
-        });
-    }
-    Some(PeerQuery {
-        raw: stdout,
-        members,
-    })
-}
-
-/// Reads back the rules the node currently keeps.
 fn installed_forwards(
-    rpc: u16,
-    cli: &Path,
+    api_service: Arc<dyn InstanceRpcService>,
 ) -> Option<HashMap<(Proto, SocketAddr, SocketAddr), ()>> {
-    let stdout = Command::new(cli)
-        .args([
-            "-p",
-            &format!("127.0.0.1:{rpc}"),
-            "-o",
-            "json",
-            "port-forward",
-            "list",
-        ])
-        .output()
-        .ok()?
-        .stdout;
-    let root: serde_json::Value = serde_json::from_str(std::str::from_utf8(&stdout).ok()?).ok()?;
+    let response = run_async(async move {
+        api_service
+            .get_port_forward_manage_service()
+            .list_port_forward(BaseController::default(), ListPortForwardRequest::default())
+            .await
+            .ok()
+    })??;
 
     let mut rules = HashMap::new();
-    for cfg in root.get("cfgs")?.as_array()? {
-        let object = cfg.as_object()?;
-        let proto = match object.get("socket_type")?.as_u64()? {
-            0 => Proto::Tcp,
-            1 => Proto::Udp,
-            _ => return None,
+    for cfg in response.cfgs {
+        let proto = match SocketType::try_from(cfg.socket_type).ok()? {
+            SocketType::Tcp => Proto::Tcp,
+            SocketType::Udp => Proto::Udp,
         };
-        let local = parse_addr(object.get("bind_addr")?)?;
-        let remote = parse_addr(object.get("dst_addr")?)?;
+        let local = proto_socket_addr(cfg.bind_addr?)?;
+        let remote = proto_socket_addr(cfg.dst_addr?)?;
         rules.insert((proto, local, remote), ());
     }
     Some(rules)
 }
 
-/// Decodes EasyTier's serde form of a socket address.
-fn parse_addr(value: &serde_json::Value) -> Option<SocketAddr> {
-    let port = value.get("port")?.as_u64()? as u16;
-    let ip = value.get("ip")?;
-    if let Some(addr) = ip
-        .get("Ipv4")
-        .and_then(|v| v.get("addr"))
-        .and_then(|v| v.as_u64())
-    {
-        let bytes = (addr as u32).to_be_bytes();
-        return Some(SocketAddr::V4(SocketAddrV4::new(
-            Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]),
-            port,
-        )));
+fn proto_socket_addr(addr: easytier::proto::common::SocketAddr) -> Option<SocketAddr> {
+    let port = addr.port as u16;
+    match addr.ip? {
+        easytier::proto::common::socket_addr::Ip::Ipv4(v4) => {
+            let bytes = v4.addr.to_be_bytes();
+            Some(SocketAddr::V4(SocketAddrV4::new(
+                Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]),
+                port,
+            )))
+        }
+        easytier::proto::common::socket_addr::Ip::Ipv6(v6) => {
+            let parts = [v6.part1, v6.part2, v6.part3, v6.part4];
+            let mut bytes = [0u8; 16];
+            for (i, part) in parts.iter().enumerate() {
+                bytes[i * 4..i * 4 + 4].copy_from_slice(&part.to_be_bytes());
+            }
+            Some(SocketAddr::V6(SocketAddrV6::new(
+                Ipv6Addr::from(bytes),
+                port,
+                0,
+                0,
+            )))
+        }
     }
-    let ipv6 = ip.get("Ipv6")?;
-    let parts: [u32; 4] = [
-        ipv6.get("part1")?.as_u64()? as u32,
-        ipv6.get("part2")?.as_u64()? as u32,
-        ipv6.get("part3")?.as_u64()? as u32,
-        ipv6.get("part4")?.as_u64()? as u32,
-    ];
-    let mut bytes = [0u8; 16];
-    for (i, part) in parts.iter().enumerate() {
-        bytes[i * 4..i * 4 + 4].copy_from_slice(&part.to_be_bytes());
+}
+
+fn query_peers_via_service(api_service: Arc<dyn InstanceRpcService>) -> Option<PeerQuery> {
+    let (my_info, peers, routes) = run_async(async move {
+        let ctrl = BaseController::default();
+        let my_info = api_service
+            .get_peer_manage_service()
+            .show_node_info(ctrl.clone(), ShowNodeInfoRequest::default())
+            .await
+            .ok()?
+            .node_info?;
+        let peers = api_service
+            .get_peer_manage_service()
+            .list_peer(ctrl.clone(), ListPeerRequest::default())
+            .await
+            .ok()?
+            .peer_infos;
+        let routes = api_service
+            .get_peer_manage_service()
+            .list_route(ctrl, ListRouteRequest::default())
+            .await
+            .ok()?
+            .routes;
+        Some((my_info, peers, routes))
+    })??;
+
+    let mut members = Vec::new();
+    let local_ip = my_info
+        .ipv4_addr
+        .split('/')
+        .next()
+        .and_then(|ip| Ipv4Addr::from_str(ip).ok());
+    let local_nat = my_info
+        .stun_info
+        .as_ref()
+        .map(|s| map_nat(s.udp_nat_type))
+        .unwrap_or(NatType::Unknown);
+    members.push(EasyTierMember {
+        hostname: my_info.hostname.clone(),
+        address: local_ip,
+        is_local: true,
+        nat: local_nat,
+        id: Some(my_info.peer_id.to_string()),
+        machine_id: None,
+    });
+
+    for pair in list_peer_route_pair(peers, routes) {
+        let Some(route) = pair.route else {
+            continue;
+        };
+        if route.peer_id == my_info.peer_id {
+            continue;
+        }
+        let address = route.ipv4_addr.and_then(|inet| inet.address).map(|v4| {
+            let bytes = v4.addr.to_be_bytes();
+            Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3])
+        });
+        let nat = route
+            .stun_info
+            .as_ref()
+            .map(|s| map_nat(s.udp_nat_type))
+            .unwrap_or(NatType::Unknown);
+        members.push(EasyTierMember {
+            hostname: route.hostname,
+            address,
+            is_local: false,
+            nat,
+            id: Some(route.peer_id.to_string()),
+            machine_id: None,
+        });
     }
-    Some(SocketAddr::V6(SocketAddrV6::new(
-        Ipv6Addr::from(bytes),
-        port,
-        0,
-        0,
-    )))
+
+    let raw = serde_json::to_string(
+        &members
+            .iter()
+            .map(|m| {
+                serde_json::json!({
+                    "hostname": m.hostname,
+                    "ipv4": m.address.map(|a| a.to_string()).unwrap_or_default(),
+                    "is_local": m.is_local,
+                    "id": m.id,
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_default();
+
+    Some(PeerQuery { raw, members })
+}
+
+fn map_nat(code: i32) -> NatType {
+    match ProtoNatType::try_from(code).unwrap_or(ProtoNatType::Unknown) {
+        ProtoNatType::Unknown => NatType::Unknown,
+        ProtoNatType::OpenInternet => NatType::OpenInternet,
+        ProtoNatType::NoPat => NatType::NoPAT,
+        ProtoNatType::FullCone => NatType::FullCone,
+        ProtoNatType::Restricted => NatType::Restricted,
+        ProtoNatType::PortRestricted => NatType::PortRestricted,
+        ProtoNatType::Symmetric => NatType::Symmetric,
+        ProtoNatType::SymUdpFirewall => NatType::SymmetricUdpWall,
+        ProtoNatType::SymmetricEasyInc => NatType::SymmetricEasyIncrease,
+        ProtoNatType::SymmetricEasyDec => NatType::SymmetricEasyDecrease,
+    }
 }
 
 fn describe(forward: &PortForward) -> String {
@@ -473,25 +483,8 @@ fn describe(forward: &PortForward) -> String {
     )
 }
 
-fn parse_nat(value: &str) -> Option<NatType> {
-    Some(match value {
-        "Unknown" => NatType::Unknown,
-        "OpenInternet" => NatType::OpenInternet,
-        "NoPat" => NatType::NoPAT,
-        "FullCone" => NatType::FullCone,
-        "Restricted" => NatType::Restricted,
-        "PortRestricted" => NatType::PortRestricted,
-        "Symmetric" => NatType::Symmetric,
-        "SymUdpFirewall" => NatType::SymmetricUdpWall,
-        "SymmetricEasyInc" => NatType::SymmetricEasyIncrease,
-        "SymmetricEasyDec" => NatType::SymmetricEasyDecrease,
-        _ => return None,
-    })
-}
-
 impl Drop for EasyTier {
     fn drop(&mut self) {
-        logline!("Overlay", "Killing easytier-core.");
-        let _ = self.process.lock().kill();
+        logline!("Overlay", "Stopping in-process EasyTier instance.");
     }
 }
