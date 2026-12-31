@@ -88,13 +88,13 @@ jobs:
 
       - name: Install protobuf compiler (Windows)
         if: startsWith(matrix.platform, 'windows')
-        shell: bash
+        shell: pwsh
         run: |
-          mkdir -p "$RUNNER_TEMP/protoc"
-          curl -fsSL "https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-win64.zip" \
-            -o "$RUNNER_TEMP/protoc.zip"
-          unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
-          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          $dest = Join-Path $env:RUNNER_TEMP "protoc"
+          $zip = Join-Path $env:RUNNER_TEMP "protoc.zip"
+          Invoke-WebRequest -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-win64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dest "bin")
 
       - name: Stage EasyTier Windows Packet.lib import library
         if: startsWith(matrix.platform, 'windows')
