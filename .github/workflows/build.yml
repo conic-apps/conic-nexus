@@ -77,7 +77,7 @@ jobs:
         if: startsWith(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends protobuf-compiler
+          sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev
           if [ "${{ matrix.cross }}" = "true" ]; then
             sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
           fi
@@ -147,7 +147,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang lld llvm protobuf-compiler xz-utils
+            clang lld llvm protobuf-compiler libprotobuf-dev xz-utils
           sudo mkdir -p /opt/freebsd-sysroot
           curl -fsSL "https://download.freebsd.org/releases/${{ matrix.freebsd_arch }}/14.4-RELEASE/base.txz" \
             | sudo tar -xJf - -C /opt/freebsd-sysroot ./usr/include ./usr/lib ./lib
