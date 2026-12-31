@@ -1,6 +1,7 @@
 name: Conic Nexus Release
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
@@ -130,30 +131,72 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-24.04
-            arch: x64
-            vm_arch: ""
+          - arch: x64
+            freebsd_arch: amd64
             target: x86_64-unknown-freebsd
-          - platform: ubuntu-24.04-arm
-            arch: arm64
-            vm_arch: aarch64
+            clang_target: x86_64-unknown-freebsd14.4
+          - arch: arm64
+            freebsd_arch: arm64
             target: aarch64-unknown-freebsd
-    runs-on: ${{ matrix.platform }}
+            clang_target: aarch64-unknown-freebsd14.4
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build on FreeBSD 14.2
-        uses: vmactions/freebsd-vm@v1
+      - name: Install clang, lld, protobuf-compiler, and FreeBSD 14.4 sysroot
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld llvm protobuf-compiler xz-utils
+          sudo mkdir -p /opt/freebsd-sysroot
+          curl -fsSL "https://download.freebsd.org/releases/${{ matrix.freebsd_arch }}/14.4-RELEASE/base.txz" \
+            | sudo tar -xJf - -C /opt/freebsd-sysroot ./usr/include ./usr/lib ./lib
+          # Convert absolute symlinks inside /opt/freebsd-sysroot/usr/lib (e.g.
+          # libthr.so -> /lib/libthr.so.3) to relative paths so lld --sysroot resolves them.
+          sudo python3 - <<'PY'
+          import os, pathlib
+          root = pathlib.Path("/opt/freebsd-sysroot")
+          for link in (root / "usr" / "lib").rglob("*"):
+              if link.is_symlink():
+                  target = os.readlink(link)
+                  if target.startswith("/"):
+                      abs_target = root / target.lstrip("/")
+                      rel = os.path.relpath(abs_target, link.parent)
+                      link.unlink()
+                      link.symlink_to(rel)
+          PY
+          sudo tee /usr/local/bin/freebsd-cc >/dev/null <<'SH'
+          #!/bin/sh
+          exec clang --target=${{ matrix.clang_target }} --sysroot=/opt/freebsd-sysroot -fuse-ld=lld "$@"
+          SH
+          sudo tee /usr/local/bin/freebsd-cxx >/dev/null <<'SH'
+          #!/bin/sh
+          exec clang++ --target=${{ matrix.clang_target }} --sysroot=/opt/freebsd-sysroot -fuse-ld=lld "$@"
+          SH
+          sudo chmod +x /usr/local/bin/freebsd-cc /usr/local/bin/freebsd-cxx
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          release: "14.2"
-          arch: ${{ matrix.vm_arch }}
-          mem: 8G
-          prepare: |
-            pkg install -y rust protobuf pkgconf
-          run: |
-            cargo build --release
-            mkdir -p release
-            cp target/release/libconic_nexus.so release/libconic_nexus_${{ matrix.target }}.so
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Build for ${{ matrix.target }}
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_LINKER: freebsd-cc
+          CARGO_TARGET_AARCH64_UNKNOWN_FREEBSD_LINKER: freebsd-cc
+          CC_x86_64_unknown_freebsd: freebsd-cc
+          CXX_x86_64_unknown_freebsd: freebsd-cxx
+          AR_x86_64_unknown_freebsd: llvm-ar
+          CC_aarch64_unknown_freebsd: freebsd-cc
+          CXX_aarch64_unknown_freebsd: freebsd-cxx
+          AR_aarch64_unknown_freebsd: llvm-ar
+        run: |
+          cargo build --release --target ${{ matrix.target }}
+          mkdir -p release
+          cp target/${{ matrix.target }}/release/libconic_nexus.so release/libconic_nexus_${{ matrix.target }}.so
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
